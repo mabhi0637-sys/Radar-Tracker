@@ -78,6 +78,7 @@ html, body {
   background: #0d1628; border-bottom: 1px solid #223558;
   display: flex; flex-wrap: wrap; gap: 10px;
   align-items: center; justify-content: space-between;
+  z-index: 1200;
 }
 .brand { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .brand-title {
@@ -109,34 +110,54 @@ html, body {
 
 #skyArea {
   position: relative; flex: 1; width: 100%;
-  background-color: #060b16;
+  background-color: #071122;
   background-image:
-    radial-gradient(circle at center, rgba(0,245,155,0.08) 0%, rgba(6,11,22,0.95) 75%),
-    linear-gradient(rgba(56,189,248,0.12) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(56,189,248,0.12) 1px, transparent 1px);
-  background-size: 100% 100%, 50px 50px, 50px 50px;
+    linear-gradient(rgba(56,189,248,0.09) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(56,189,248,0.09) 1px, transparent 1px);
+  background-size: 46px 46px;
   overflow: hidden;
 }
+#realMap {
+  position: absolute; inset: 0; width: 100%; height: 100%; z-index: 1;
+}
 .sector-tag {
-  position: absolute; left: 16px; top: 14px;
-  background: rgba(13,22,40,0.9); border: 1px solid #223558;
-  border-radius: 8px; padding: 6px 12px;
-  font-family: monospace; font-size: 12px; color: #93c5fd; z-index: 10;
+  position: absolute; left: 14px; top: 12px;
+  background: rgba(13,22,40,0.92); border: 1px solid #263b63;
+  border-radius: 8px; padding: 7px 12px;
+  font-family: monospace; font-size: 12px; color: #93c5fd; z-index: 800;
 }
-.plane-chip {
-  position: absolute; transform: translate(-50%, -50%);
-  background: rgba(13,22,40,0.95); border: 1.5px solid #00f59b;
-  border-radius: 999px; padding: 5px 10px;
-  font-family: monospace; font-size: 12px; font-weight: 800;
-  color: #fff; cursor: pointer; display: flex; align-items: center; gap: 6px;
-  box-shadow: 0 6px 18px rgba(0,0,0,0.6); z-index: 12;
-  transition: left 0.4s linear, top 0.4s linear;
+
+/* Realistic aircraft marker pointing toward movement direction */
+.jet-node {
+  display: flex; flex-direction: column; align-items: center;
+  cursor: pointer; user-select: none;
 }
+.jet-body {
+  width: 34px; height: 34px; border-radius: 50%;
+  background: rgba(7, 13, 25, 0.85);
+  border: 1.5px solid #00f59b;
+  display: flex; align-items: center; justify-content: center;
+  box-shadow: 0 4px 14px rgba(0,0,0,0.65);
+}
+.jet-svg {
+  width: 22px; height: 22px; display: block;
+  transition: transform 0.35s linear;
+}
+.jet-tag {
+  margin-top: 2px;
+  background: rgba(7, 13, 25, 0.9);
+  border: 1px solid rgba(148, 163, 184, 0.35);
+  border-radius: 5px;
+  padding: 1px 6px;
+  font-family: monospace; font-size: 10px; font-weight: 800;
+  color: #f8fafc; white-space: nowrap;
+}
+
 #flightDrawer {
   display: none; position: fixed; right: 14px; top: 66px;
   width: 94vw; max-width: 400px; max-height: calc(100vh - 82px);
   overflow-y: auto; background: rgba(13,22,40,0.98);
-  border: 1px solid #38bdf8; border-radius: 14px; padding: 16px; z-index: 30;
+  border: 1px solid #38bdf8; border-radius: 14px; padding: 16px; z-index: 2000;
 }
 #flightDrawer.open { display: block; }
 .drawer-head {

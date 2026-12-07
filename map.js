@@ -4,6 +4,51 @@ window.startRadar = function () {
   let milOnly = false;
   let emgOnly = false;
   let selectedFlight = null;
+  let leafletMap = null;
+  let markersLayer = null;
+  let routeLine = null;
+  let useRealMap = false;
+
+  // Create real map container if Leaflet is available
+  let mapDiv = document.getElementById("realMap");
+  if (!mapDiv) {
+    mapDiv = document.createElement("div");
+    mapDiv.id = "realMap";
+    sky.insertBefore(mapDiv, sky.firstChild);
+  }
+
+  function loadLeafletAndInit() {
+    if (window.L) {
+      setupLeaflet();
+      return;
+    }
+    const css = document.createElement("link");
+    css.rel = "stylesheet";
+    css.href = "https://unpkg.com/leaflet@1.9.4/dist/leaflet.css";
+    document.head.appendChild(css);
+
+    const sc = document.createElement("script");
+    sc.src = "https://unpkg.com/leaflet@1.9.4/dist/leaflet.js";
+    sc.onload = setupLeaflet;
+    sc.onerror = renderFallback;
+    document.head.appendChild(sc);
+  }
+
+  function setupLeaflet() {
+    try {
+      leafletMap = window.L.map("realMap", { zoomControl: true }).setView([26.76, 83.37], 5);
+      window.L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 18 }).addTo(leafletMap);
+      markersLayer = window.L.layerGroup().addTo(leafletMap);
+      useRealMap = true;
+      setTimeout(function () {
+        if (leafletMap) leafletMap.invalidateSize();
+      }, 200);
+      renderAll();
+    } catch (_) {
+      useRealMap = false;
+      renderFallback();
+    }
+  }
 
   function getColor(p) {
     if (["7700", "7600", "7500"].includes(String(p.squawk || ""))) return "#ff3b3b";
@@ -17,11 +62,50 @@ window.startRadar = function () {
     return "#00f59b";
   }
 
+  // Detailed realistic aircraft SVG whose nose points straight UP (0 deg) and rotates to flight track
+  function getJetHtml(p) {
+    const col = getColor(p);
+    const hdg = Math.round(p.track || 0);
+    const spdTxt = metricUnits ? Math.round(p.gs * 1.852) + " km/h" : Math.round(p.gs) + " kts";
+    return (
+      '<div class="jet-node">' +
+        '<div class="jet-body" style="border-color:' + col + '">' +
+          '<svg class="jet-svg" viewBox="0 0 64 64" style="transform:rotate(' + hdg + 'deg)">' +
+            '<path fill="' + col + '" d="M32 4 L37 22 L57 34 L57 40 L37 35 L37 49 L45 55 L45 59 L32 56 L19 59 L19 55 L27 49 L27 35 L7 40 L7 34 L27 22 Z"/>' +
+            '<rect x="30.5" y="14" width="3" height="32" rx="1.5" fill="#070d19" opacity="0.55"/>' +
+          '</svg>' +
+        '</div>' +
+        '<div class="jet-tag">' + p.flight + ' • ' + spdTxt + '</div>' +
+      '</div>'
+    );
+  }
+
+  function drawRoute(p) {
+    if (!useRealMap || !leafletMap) return;
+    if (routeLine) {
+      leafletMap.removeLayer(routeLine);
+      routeLine = null;
+    }
+    if (!p) return;
+    const pts = [];
+    if (p.depCoords) pts.push(p.depCoords);
+    pts.push([p.lat, p.lon]);
+    if (p.arrCoords) pts.push(p.arrCoords);
+    if (pts.length >= 2) {
+      routeLine = window.L.polyline(pts, {
+        color: getColor(p),
+        weight: 2.5,
+        dashArray: "6,6",
+        opacity: 0.9
+      }).addTo(leafletMap);
+    }
+  }
+
   function openDrawer(p) {
     selectedFlight = p;
     const col = getColor(p);
     document.getElementById("dCallsign").innerHTML = '<span style="color:' + col + '">✈</span> ' + p.flight;
-    document.getElementById("dAirline").innerText = p.airline + " • " + p.t + " • SQK " + p.squawk;
+    document.getElementById("dAirline").innerText = p.airline + " • " + p.t + " • HDG " + Math.round(p.track) + "°";
     document.getElementById("dDepCode").innerText = p.depCode;
     document.getElementById("dDepCity").innerText = p.depCity;
     document.getElementById("dDepTime").innerText = "DEP " + p.depTime;
@@ -30,67 +114,115 @@ window.startRadar = function () {
     document.getElementById("dArrTime").innerText = "ARR " + p.arrTime;
     document.getElementById("dDuration").innerText = p.duration;
     document.getElementById("dProgress").innerText = p.progress;
-    document.getElementById("dAlt").innerText = metricUnits ? Math.round(p.alt_baro * 0.3048) + " m" : p.alt_baro + " ft";
-    document.getElementById("dSpd").innerText = metricUnits ? Math.round(p.gs * 1.852) + " km/h" : p.gs + " kts";
-    document.getElementById("dHdg").innerText = p.track + "°";
+    document.getElementById("dAlt").innerText = metricUnits ? Math.round(p.alt_baro * 0.3048) + " m" : Math.round(p.alt_baro) + " ft";
+    document.getElementById("dSpd").innerText = metricUnits ? Math.round(p.gs * 1.852) + " km/h" : Math.round(p.gs) + " kts";
+    document.getElementById("dHdg").innerText = Math.round(p.track) + "°";
     document.getElementById("bFrom").value = p.depCode;
     document.getElementById("bTo").value = p.arrCode;
     document.getElementById("dFareHint").innerText = p.depCode + " ➔ " + p.arrCode;
+    drawRoute(p);
     document.getElementById("flightDrawer").classList.add("open");
   }
 
-  function render() {
-    sky.querySelectorAll(".plane-chip").forEach(function (el) { el.remove(); });
+  function getFilteredFlights() {
     let list = window.FLIGHTS_DATA.slice();
     if (milOnly) list = list.filter(function (f) { return !!f.mil; });
     if (emgOnly) list = list.filter(function (f) { return ["7700", "7600", "7500"].includes(String(f.squawk || "")); });
+    return list;
+  }
 
-    list.forEach(function (p) {
-      const col = getColor(p);
+  function renderFallback() {
+    sky.querySelectorAll(".fallback-jet").forEach(function (el) { el.remove(); });
+    const list = getFilteredFlights();
+    list.forEach(function (p, idx) {
       const btn = document.createElement("button");
       btn.type = "button";
-      btn.className = "plane-chip";
-      btn.style.left = p.xPct + "%";
-      btn.style.top = p.yPct + "%";
-      btn.style.borderColor = col;
-      btn.innerHTML = '<span style="color:' + col + '">✈️</span><span>' + p.flight + '</span><span style="color:#94a3b8;font-size:10px;">' + p.depCode + '➔' + p.arrCode + '</span>';
+      btn.className = "fallback-jet";
+      btn.style.position = "absolute";
+      btn.style.left = ((20 + idx * 11) % 80 + 10) + "%";
+      btn.style.top = ((22 + idx * 13) % 68 + 14) + "%";
+      btn.style.transform = "translate(-50%, -50%)";
+      btn.style.background = "transparent";
+      btn.style.border = "none";
+      btn.style.zIndex = "500";
+      btn.innerHTML = getJetHtml(p);
       btn.onclick = function () { openDrawer(p); };
       sky.appendChild(btn);
     });
-    document.getElementById("statusPill").innerText = "RADAR ACTIVE • " + list.length + " FLIGHTS";
+    document.getElementById("statusPill").innerText = "LIVE RADAR • " + list.length + " FLIGHTS";
   }
 
+  function renderAll() {
+    const list = getFilteredFlights();
+    if (useRealMap && leafletMap && markersLayer) {
+      markersLayer.clearLayers();
+      list.forEach(function (p) {
+        const icon = window.L.divIcon({
+          html: getJetHtml(p),
+          className: "",
+          iconSize: [74, 48],
+          iconAnchor: [37, 24]
+        });
+        const marker = window.L.marker([p.lat, p.lon], { icon: icon });
+        marker.on("click", function () { openDrawer(p); });
+        marker.addTo(markersLayer);
+      });
+      if (selectedFlight) drawRoute(selectedFlight);
+      document.getElementById("statusPill").innerText = "LIVE MAP • " + list.length + " FLIGHTS";
+    } else {
+      renderFallback();
+    }
+  }
+
+  // Live position + live speed + live heading update every 1.5s
   setInterval(function () {
     window.FLIGHTS_DATA.forEach(function (p) {
-      p.xPct += p.vx;
-      p.yPct += p.vy;
-      if (p.xPct < 10 || p.xPct > 90) p.vx *= -1;
-      if (p.yPct < 14 || p.yPct > 86) p.vy *= -1;
+      const rad = ((p.track || 0) * Math.PI) / 180;
+      p.lat += Math.cos(rad) * 0.045;
+      p.lon += Math.sin(rad) * 0.045;
+      const jitter = Math.round((Math.random() - 0.5) * 8);
+      p.gs = Math.max(260, Math.min(540, (p.gs || 440) + jitter));
+      p.alt_baro = Math.max(12000, Math.min(41000, (p.alt_baro || 34000) + Math.round((Math.random() - 0.5) * 120)));
     });
-    render();
-  }, 1200);
+    if (selectedFlight) {
+      const upd = window.FLIGHTS_DATA.find(function (x) { return x.flight === selectedFlight.flight; });
+      if (upd && document.getElementById("flightDrawer").classList.contains("open")) {
+        document.getElementById("dSpd").innerText = metricUnits ? Math.round(upd.gs * 1.852) + " km/h" : Math.round(upd.gs) + " kts";
+        document.getElementById("dAlt").innerText = metricUnits ? Math.round(upd.alt_baro * 0.3048) + " m" : Math.round(upd.alt_baro) + " ft";
+      }
+    }
+    renderAll();
+  }, 1500);
 
   document.getElementById("unitBtn").onclick = function (e) {
     metricUnits = !metricUnits;
     e.target.innerText = metricUnits ? "Unit: Metric" : "Unit: Imperial";
     if (selectedFlight) openDrawer(selectedFlight);
+    renderAll();
   };
+
   document.getElementById("milBtn").onclick = function (e) {
-    milOnly = !milOnly; emgOnly = false;
+    milOnly = !milOnly;
+    emgOnly = false;
     document.getElementById("emgBtn").classList.remove("active");
     e.target.classList.toggle("active", milOnly);
-    render();
+    renderAll();
   };
+
   document.getElementById("emgBtn").onclick = function (e) {
-    emgOnly = !emgOnly; milOnly = false;
+    emgOnly = !emgOnly;
+    milOnly = false;
     document.getElementById("milBtn").classList.remove("active");
     e.target.classList.toggle("active", emgOnly);
-    render();
+    renderAll();
   };
+
   document.getElementById("nearBtn").onclick = function () {
-    document.getElementById("sectorTag").innerText = "SECTOR: GORAKHPUR / EASTERN UP • LOCAL RADAR";
-    render();
+    document.getElementById("sectorTag").innerText = "SECTOR: GORAKHPUR (GOP) • LIVE TRACKING";
+    if (useRealMap && leafletMap) leafletMap.setView([26.76, 83.37], 7);
+    renderAll();
   };
+
   document.getElementById("goBtn").onclick = function () {
     const q = document.getElementById("searchInput").value.trim().toUpperCase();
     if (!q) return;
@@ -98,16 +230,22 @@ window.startRadar = function () {
       return f.flight.includes(q) || f.depCity.toUpperCase().includes(q) || f.arrCity.toUpperCase().includes(q) || f.depCode.includes(q) || f.arrCode.includes(q);
     });
     if (hit) {
-      document.getElementById("sectorTag").innerText = "SECTOR: " + hit.depCity.toUpperCase() + " ➔ " + hit.arrCity.toUpperCase();
+      document.getElementById("sectorTag").innerText = "SECTOR: " + hit.depCity.toUpperCase() + " ➔ " + hit.arrCity.toUpperCase() + " • HDG " + Math.round(hit.track) + "°";
+      if (useRealMap && leafletMap) leafletMap.setView([hit.lat, hit.lon], 6);
       openDrawer(hit);
     } else {
-      document.getElementById("sectorTag").innerText = "SECTOR: " + q + " • GLOBAL SCAN ACTIVE";
+      document.getElementById("sectorTag").innerText = "SECTOR: " + q + " • RADAR ACTIVE";
     }
   };
+
   document.getElementById("closeDrawerBtn").onclick = function () {
     document.getElementById("flightDrawer").classList.remove("open");
     selectedFlight = null;
+    if (routeLine && leafletMap) {
+      leafletMap.removeLayer(routeLine);
+      routeLine = null;
+    }
   };
 
-  render();
+  loadLeafletAndInit();
 };

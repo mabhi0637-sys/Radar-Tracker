@@ -9,7 +9,6 @@ window.startRadar = function () {
   let routeLine = null;
   let useRealMap = false;
 
-  // Create real map container if Leaflet is available
   let mapDiv = document.getElementById("realMap");
   if (!mapDiv) {
     mapDiv = document.createElement("div");
@@ -59,14 +58,15 @@ window.startRadar = function () {
     if (cs.startsWith("AKJ")) return "#fb923c";
     if (cs.startsWith("SEJ")) return "#facc15";
     if (cs.startsWith("UAE")) return "#fde047";
+    if (cs.startsWith("DAL") || cs.startsWith("UAL") || cs.startsWith("AAL")) return "#38bdf8";
     return "#00f59b";
   }
 
-  // Detailed realistic aircraft SVG whose nose points straight UP (0 deg) and rotates to flight track
   function getJetHtml(p) {
     const col = getColor(p);
     const hdg = Math.round(p.track || 0);
     const spdTxt = metricUnits ? Math.round(p.gs * 1.852) + " km/h" : Math.round(p.gs) + " kts";
+    const prog = window.computeFlightProgress ? window.computeFlightProgress(p) : { pct: 45, remKm: 400, text: "45%" };
     return (
       '<div class="jet-node">' +
         '<div class="jet-body" style="border-color:' + col + '">' +
@@ -75,7 +75,7 @@ window.startRadar = function () {
             '<rect x="30.5" y="14" width="3" height="32" rx="1.5" fill="#070d19" opacity="0.55"/>' +
           '</svg>' +
         '</div>' +
-        '<div class="jet-tag">' + p.flight + ' • ' + spdTxt + '</div>' +
+        '<div class="jet-tag">' + p.flight + ' • ' + spdTxt + ' • ' + prog.pct + '%</div>' +
       '</div>'
     );
   }
@@ -104,6 +104,7 @@ window.startRadar = function () {
   function openDrawer(p) {
     selectedFlight = p;
     const col = getColor(p);
+    const prog = window.computeFlightProgress ? window.computeFlightProgress(p) : { pct: 45, remKm: 400, text: "45% • 400 km left" };
     document.getElementById("dCallsign").innerHTML = '<span style="color:' + col + '">✈</span> ' + p.flight;
     document.getElementById("dAirline").innerText = p.airline + " • " + p.t + " • HDG " + Math.round(p.track) + "°";
     document.getElementById("dDepCode").innerText = p.depCode;
@@ -113,7 +114,7 @@ window.startRadar = function () {
     document.getElementById("dArrCity").innerText = p.arrCity;
     document.getElementById("dArrTime").innerText = "ARR " + p.arrTime;
     document.getElementById("dDuration").innerText = p.duration;
-    document.getElementById("dProgress").innerText = p.progress;
+    document.getElementById("dProgress").innerText = prog.text;
     document.getElementById("dAlt").innerText = metricUnits ? Math.round(p.alt_baro * 0.3048) + " m" : Math.round(p.alt_baro) + " ft";
     document.getElementById("dSpd").innerText = metricUnits ? Math.round(p.gs * 1.852) + " km/h" : Math.round(p.gs) + " kts";
     document.getElementById("dHdg").innerText = Math.round(p.track) + "°";
@@ -139,8 +140,8 @@ window.startRadar = function () {
       btn.type = "button";
       btn.className = "fallback-jet";
       btn.style.position = "absolute";
-      btn.style.left = ((20 + idx * 11) % 80 + 10) + "%";
-      btn.style.top = ((22 + idx * 13) % 68 + 14) + "%";
+      btn.style.left = ((18 + idx * 12) % 78 + 11) + "%";
+      btn.style.top = ((20 + idx * 14) % 66 + 15) + "%";
       btn.style.transform = "translate(-50%, -50%)";
       btn.style.background = "transparent";
       btn.style.border = "none";
@@ -160,8 +161,8 @@ window.startRadar = function () {
         const icon = window.L.divIcon({
           html: getJetHtml(p),
           className: "",
-          iconSize: [74, 48],
-          iconAnchor: [37, 24]
+          iconSize: [110, 52],
+          iconAnchor: [55, 26]
         });
         const marker = window.L.marker([p.lat, p.lon], { icon: icon });
         marker.on("click", function () { openDrawer(p); });
@@ -174,12 +175,14 @@ window.startRadar = function () {
     }
   }
 
-  // Live position + live speed + live heading update every 1.5s
   setInterval(function () {
     window.FLIGHTS_DATA.forEach(function (p) {
       const rad = ((p.track || 0) * Math.PI) / 180;
-      p.lat += Math.cos(rad) * 0.045;
-      p.lon += Math.sin(rad) * 0.045;
+      p.lat += Math.cos(rad) * 0.055;
+      p.lon += Math.sin(rad) * 0.055;
+      if (p.lat > 72 || p.lat < -45) p.track = (p.track + 180) % 360;
+      if (p.lon > 175) p.lon = -175;
+      if (p.lon < -175) p.lon = 175;
       const jitter = Math.round((Math.random() - 0.5) * 8);
       p.gs = Math.max(260, Math.min(540, (p.gs || 440) + jitter));
       p.alt_baro = Math.max(12000, Math.min(41000, (p.alt_baro || 34000) + Math.round((Math.random() - 0.5) * 120)));
@@ -187,6 +190,8 @@ window.startRadar = function () {
     if (selectedFlight) {
       const upd = window.FLIGHTS_DATA.find(function (x) { return x.flight === selectedFlight.flight; });
       if (upd && document.getElementById("flightDrawer").classList.contains("open")) {
+        const prog = window.computeFlightProgress ? window.computeFlightProgress(upd) : { text: "Live" };
+        document.getElementById("dProgress").innerText = prog.text;
         document.getElementById("dSpd").innerText = metricUnits ? Math.round(upd.gs * 1.852) + " km/h" : Math.round(upd.gs) + " kts";
         document.getElementById("dAlt").innerText = metricUnits ? Math.round(upd.alt_baro * 0.3048) + " m" : Math.round(upd.alt_baro) + " ft";
       }
@@ -226,12 +231,29 @@ window.startRadar = function () {
   document.getElementById("goBtn").onclick = function () {
     const q = document.getElementById("searchInput").value.trim().toUpperCase();
     if (!q) return;
+
+    const injected = window.injectRegionFlights ? window.injectRegionFlights(q) : null;
+    if (injected) {
+      document.getElementById("sectorTag").innerText = "SECTOR: " + q + " • " + window.FLIGHTS_DATA.length + " FLIGHTS ACTIVE";
+      if (useRealMap && leafletMap) leafletMap.setView([injected.lat, injected.lon], 4);
+      renderAll();
+      openDrawer(injected);
+      return;
+    }
+
     const hit = window.FLIGHTS_DATA.find(function (f) {
-      return f.flight.includes(q) || f.depCity.toUpperCase().includes(q) || f.arrCity.toUpperCase().includes(q) || f.depCode.includes(q) || f.arrCode.includes(q);
+      return (
+        f.flight.toUpperCase().includes(q) ||
+        f.depCity.toUpperCase().includes(q) ||
+        f.arrCity.toUpperCase().includes(q) ||
+        f.depCode.toUpperCase().includes(q) ||
+        f.arrCode.toUpperCase().includes(q)
+      );
     });
     if (hit) {
       document.getElementById("sectorTag").innerText = "SECTOR: " + hit.depCity.toUpperCase() + " ➔ " + hit.arrCity.toUpperCase() + " • HDG " + Math.round(hit.track) + "°";
       if (useRealMap && leafletMap) leafletMap.setView([hit.lat, hit.lon], 6);
+      renderAll();
       openDrawer(hit);
     } else {
       document.getElementById("sectorTag").innerText = "SECTOR: " + q + " • RADAR ACTIVE";
